@@ -5,10 +5,11 @@ namespace SR.Scraper;
 
 /// <summary>Reads the committed drivevolan.by exports. The site only shows results to a
 /// signed-in user, so they are exported by hand (tools/drivevolan/export.js) instead of being
-/// scraped on every run.</summary>
+/// scraped on every run. The Brest league spreadsheets are converted into the same format
+/// (tools/brest/convert_xlsx.py) and read by this loader too.</summary>
 public static class DriveVolanSource
 {
-    public static List<Tournament> Load(string dir)
+    public static List<Tournament> Load(string dir, string idPrefix = DriveVolan.IdPrefix, string source = Sources.DriveVolan)
     {
         var tournamentsDir = Path.Combine(dir, "tournaments");
         if (!Directory.Exists(tournamentsDir)) return new();
@@ -17,11 +18,11 @@ public static class DriveVolanSource
         return Directory.GetFiles(tournamentsDir, "*.json")
             .Select(f => JsonSerializer.Deserialize<DriveVolanExport>(File.ReadAllText(f), Json.Options)
                          ?? throw new InvalidOperationException($"Could not read {f}"))
-            .Select(e => DriveVolan.ToTournament(e, names))
+            .Select(e => DriveVolan.ToTournament(e, names, idPrefix, source))
             .ToList();
     }
 
-    /// <summary>players.csv: name as drivevolan shows it -> our player. Keyed by name, not by
+    /// <summary>players.csv: name as the source shows it -> our player. Keyed by name, not by
     /// drivevolan id: match rows carry only names, and two profiles of one person share a name.</summary>
     private static Dictionary<string, string> LoadNames(string path)
     {

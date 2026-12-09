@@ -15,4 +15,8 @@ public static class Json
         WriteIndented = true,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
+
+    /// <summary>Same as <see cref="Options"/> without indentation — for ratings.json, which every
+    /// visitor downloads: indentation alone is about a third of its size.</summary>
+    public static readonly JsonSerializerOptions Compact = new(Options) { WriteIndented = false };
 }

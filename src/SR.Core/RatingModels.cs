@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SR.Core;
 
 /// <summary>Final model (ratings.json) consumed by the frontend.</summary>
@@ -6,6 +8,8 @@ public sealed class RatingsOutput
     public List<TournamentSummary> Tournaments { get; set; } = [];
     public List<PlayerOut> Players { get; set; } = [];
     public UnifiedParams? UnifiedParams { get; set; }
+    /// <summary>Sources with a cross-category rating of their own (<see cref="SR.Core.Sources.Rated"/>).</summary>
+    public List<string> Sources { get; set; } = [];
     public string? Updated { get; set; }
 }
 
@@ -31,6 +35,7 @@ public sealed class TournamentSummary
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Date { get; set; }
+    public string Source { get; set; } = "";
     public int Matches { get; set; }
 }
 
@@ -58,6 +63,11 @@ public sealed class PlayerOut
     public Dictionary<string, DisciplineStat> ByCombo { get; set; } = new();
     public List<string> Form { get; set; } = new();
     public UnifiedOut? Unified { get; set; }
+    /// <summary>Cross-category rating built from one source's matches only, keyed by source;
+    /// a source the player has no rated match in is absent.</summary>
+    public Dictionary<string, UnifiedOut> UnifiedBySource { get; set; } = new();
+    /// <summary>Match tally per source, walkovers included (like <see cref="Matches"/>).</summary>
+    public Dictionary<string, DisciplineStat> BySource { get; set; } = new();
     public List<MatchLogEntry> MatchLog { get; set; } = new();
 }
 
@@ -104,17 +114,29 @@ public sealed class DisciplineStat
 public sealed class MatchLogEntry
 {
     public string? Date { get; set; }
+    public string Source { get; set; } = "";
     public string Event { get; set; } = "";
     public string Discipline { get; set; } = "";
     public string? Level { get; set; }
     public string? Round { get; set; }
     public bool Won { get; set; }
+    // The match log is most of ratings.json, so fields that are usually empty are left out
+    // when they carry nothing (the frontend reads a missing field as false / null).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Walkover { get; set; }
     public List<string> Teammates { get; set; } = new();
     public List<string> Opponents { get; set; } = new();
     public List<int[]> Games { get; set; } = new();
     /// <summary>Change of the cross-category rating from this match; null for walkovers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? UnifiedDelta { get; set; }
     /// <summary>Cross-category rating right after this match; null for walkovers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? UnifiedAfter { get; set; }
+    /// <summary>The same two numbers in the rating of this match's own source; null for
+    /// walkovers and for sources without a separate rating.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SourceDelta { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? SourceAfter { get; set; }
 }

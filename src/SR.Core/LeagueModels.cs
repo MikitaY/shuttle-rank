@@ -11,6 +11,9 @@ public sealed class Tournament
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Date { get; set; }
+    /// <summary>Where the tournament comes from — one of <see cref="Sources"/>; decides which
+    /// per-source cross-category rating it feeds besides the overall one.</summary>
+    public string Source { get; set; } = Sources.Other;
     public List<Match> Matches { get; set; } = new();
 }
 

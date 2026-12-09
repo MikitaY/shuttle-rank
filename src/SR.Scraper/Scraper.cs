@@ -56,7 +56,7 @@ public sealed partial class Scraper
 
             var dm = DateRe().Match(name);
             var date = dm.Success ? $"{dm.Groups[3].Value}-{dm.Groups[2].Value}-{dm.Groups[1].Value}" : null;
-            tournaments.Add(new Tournament { Id = guid, Name = name, Date = date });
+            tournaments.Add(new Tournament { Id = guid, Name = name, Date = date, Source = Sources.Mbl });
         }
 
         // One-off tournaments from other organizers, named explicitly in config
@@ -65,7 +65,7 @@ public sealed partial class Scraper
         {
             var guid = extra.Id.ToLowerInvariant();
             if (tournaments.Any(t => t.Id == guid)) continue;
-            tournaments.Add(new Tournament { Id = guid, Name = extra.Name, Date = extra.Date });
+            tournaments.Add(new Tournament { Id = guid, Name = extra.Name, Date = extra.Date, Source = extra.Source });
         }
 
         return tournaments.OrderBy(t => t.Date ?? "", StringComparer.Ordinal).ToList();

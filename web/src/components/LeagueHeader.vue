@@ -31,6 +31,8 @@ const tournamentsByDate = computed(() =>
 
 const showList = ref(false)
 
+const exportUrl = `${import.meta.env.BASE_URL}export/index.html`
+
 // The pair calculator lives in App.vue (it needs the rated players) — the header only
 // owns its button, next to the info one.
 const emit = defineEmits(['toggle-calc'])
@@ -69,6 +71,13 @@ const emit = defineEmits(['toggle-calc'])
     <ul class="panel-stats">
       <li v-for="s in stats" :key="s.label"><b>{{ s.value }}</b> {{ s.label }}</li>
     </ul>
+
+    <!-- Plain no-JS tables written by SR.Scraper (src/SR.Scraper/Export.cs) for scripts and Excel. -->
+    <p class="guide-link">
+      <a :href="exportUrl" target="_blank" rel="noopener">
+        📋 Рейтинги простой таблицей — фамилия, имя, рейтинг, категория (также CSV и JSON)
+      </a>
+    </p>
 
     <MethodologyNotes :mode="mode" />
 

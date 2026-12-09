@@ -26,6 +26,16 @@ export const RATING_MODES = [
   { key: 'unified', label: 'Сквозной' },
 ]
 
+// Which tournaments the cross-category rating is built from: all of them, or one source's
+// only. Keys match ratings.json `sources` / `unified_by_source`; one-off events outside these
+// sources (republican competitions) count in "Все турниры" only.
+export const RATING_SOURCES = [
+  { key: 'all', label: 'Все турниры' },
+  { key: 'mbl', label: 'МБЛ' },
+  { key: 'drivevolan', label: 'Драйвовый волан' },
+  { key: 'brest', label: 'Брест' },
+]
+
 // Category ladder, weakest first: [{ key: 'E', floor: 0 }, { key: 'D', floor: 1200 }, …].
 // Comes straight from ratings.json; older snapshots without unified_params fall back to the
 // floors the rated players themselves carry, so the thresholds are never duplicated here.

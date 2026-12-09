@@ -9,8 +9,15 @@ const props = defineProps({
   // Cross-category view: one chronological list with the rating change of every match,
   // instead of sections split by discipline and level.
   unified: { type: Boolean, default: false },
+  // Cross-category view only: the rating shown (overall or one source's) and that source,
+  // whose matches alone are listed — with the changes of that source's own rating.
+  rating: { type: Object, default: null },
+  source: { type: String, default: 'all' },
   confirmAt: { type: Number, default: 10 },
 })
+
+const u = computed(() => props.rating ?? props.player.unified)
+const bySource = computed(() => props.unified && props.source !== 'all')
 
 // Elo summary for disciplines where the player has at least one match.
 const eloSummary = computed(() => {
@@ -21,8 +28,13 @@ const eloSummary = computed(() => {
   return parts.length ? ', ' + parts.join(', ') : ''
 })
 
-// Matches from most recent to oldest.
-const fullLog = computed(() => props.player.match_log.slice().reverse())
+// Matches from most recent to oldest; in a per-source view, only that source's.
+const fullLog = computed(() => {
+  const log = bySource.value
+    ? props.player.match_log.filter(m => m.source === props.source)
+    : props.player.match_log
+  return log.slice().reverse()
+})
 
 const disciplineKeys = CATEGORIES.filter(c => c.group === 'discipline').map(c => c.key)
 const levelKeys = CATEGORIES.filter(c => c.group === 'level').map(c => c.key)
@@ -75,20 +87,25 @@ const sections = computed(() => {
 
 const score = m => m.games.map(g => g.join(':')).join(', ') || 'w/o'
 
+// Rating change of a match and the rating right after it, in the rating being shown.
+const deltaOf = m => bySource.value ? m.source_delta : m.unified_delta
+const afterOf = m => bySource.value ? m.source_after : m.unified_after
+
 // "+12.4" / "−8.1" — the rating change this match produced.
-const delta = m => m.unified_delta == null
-  ? ''
-  : (m.unified_delta >= 0 ? '+' : '−') + Math.abs(m.unified_delta).toFixed(1)
+const delta = m => {
+  const d = deltaOf(m)
+  return d == null ? '' : (d >= 0 ? '+' : '−') + Math.abs(d).toFixed(1)
+}
 </script>
 
 <template>
   <template v-if="unified">
-    <b>{{ surnameFirst(player.name) }}</b> — сквозной рейтинг {{ Math.round(player.unified.rating) }},
-    старт {{ Math.round(player.unified.seed) }}<template v-if="player.unified.seed_level">
-    ({{ player.unified.seed_level }})</template>, пик {{ Math.round(player.unified.peak) }}
-    · категория {{ player.unified.category }}<template v-if="player.unified.provisional">
-    (предварительная, {{ player.unified.matches }} из {{ confirmAt }} матчей)</template><template
-    v-else-if="player.unified.category_since"> с {{ fmtDate(player.unified.category_since) }}</template>
+    <b>{{ surnameFirst(player.name) }}</b> — сквозной рейтинг {{ Math.round(u.rating) }},
+    старт {{ Math.round(u.seed) }}<template v-if="u.seed_level">
+    ({{ u.seed_level }})</template>, пик {{ Math.round(u.peak) }}
+    · категория {{ u.category }}<template v-if="u.provisional">
+    (предварительная, {{ u.matches }} из {{ confirmAt }} матчей)</template><template
+    v-else-if="u.category_since"> с {{ fmtDate(u.category_since) }}</template>
   </template>
   <template v-else>
     <b>{{ surnameFirst(player.name) }}</b> — Elo: общий {{ Math.round(player.elo.overall) }}{{ eloSummary }}
@@ -110,8 +127,8 @@ const delta = m => m.unified_delta == null
               {{ m.opponents.map(surnameFirst).join(' / ') }}<template v-if="m.teammates.length"> (с {{ m.teammates.map(surnameFirst).join(', ') }})</template>
             </td>
             <td class="score">{{ score(m) }}</td>
-            <td v-if="unified" class="num" :class="m.unified_delta >= 0 ? 'res-W' : 'res-L'">{{ delta(m) }}</td>
-            <td v-if="unified" class="num">{{ m.unified_after != null ? Math.round(m.unified_after) : '' }}</td>
+            <td v-if="unified" class="num" :class="deltaOf(m) >= 0 ? 'res-W' : 'res-L'">{{ delta(m) }}</td>
+            <td v-if="unified" class="num">{{ afterOf(m) != null ? Math.round(afterOf(m)) : '' }}</td>
           </tr>
         </tbody>
       </table>

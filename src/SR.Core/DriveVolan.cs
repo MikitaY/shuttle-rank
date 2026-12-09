@@ -44,7 +44,11 @@ public static partial class DriveVolan
 {
     public const string IdPrefix = "drivevolan-";
 
-    public static Tournament ToTournament(DriveVolanExport export, IReadOnlyDictionary<string, string> names)
+    /// <param name="idPrefix">Prefix of the tournament id — the Brest league spreadsheets are
+    /// converted into this same format (tools/brest/convert_xlsx.py) and loaded as "brest-N".</param>
+    /// <param name="source">The <see cref="Sources"/> key the tournament is rated under.</param>
+    public static Tournament ToTournament(DriveVolanExport export, IReadOnlyDictionary<string, string> names,
+                                          string idPrefix = IdPrefix, string source = Sources.DriveVolan)
     {
         var unmapped = export.Matches.SelectMany(m => m.SideA.Concat(m.SideB))
                                      .Where(n => !names.ContainsKey(n))
@@ -52,13 +56,14 @@ public static partial class DriveVolan
                                      .ToList();
         if (unmapped.Count > 0)
             throw new InvalidOperationException(
-                $"drivevolan tournament {export.Id}: players missing from players.csv: {string.Join(", ", unmapped)}");
+                $"{idPrefix}{export.Id}: players missing from players.csv: {string.Join(", ", unmapped)}");
 
         var tournament = new Tournament
         {
-            Id = IdPrefix + export.Id,
+            Id = idPrefix + export.Id,
             Name = export.Name,
             Date = export.Date,
+            Source = source,
         };
 
         var seq = 0;

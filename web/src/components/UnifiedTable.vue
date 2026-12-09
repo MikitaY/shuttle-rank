@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue'
 import PlayerMatchLog from './PlayerMatchLog.vue'
-import { surnameFirst, categoryLabel, plural } from '../utils/format.js'
+import { surnameFirst, categoryLabel, plural, RATING_SOURCES } from '../utils/format.js'
 import { useLazyRows } from '../utils/useLazyRows.js'
 
 const props = defineProps({
@@ -10,7 +10,10 @@ const props = defineProps({
   sortDir: Number,
   confirmAt: { type: Number, default: 10 },
   detailed: { type: Boolean, default: false },
+  source: { type: String, default: 'all' },
 })
+
+const sourceLabel = computed(() => RATING_SOURCES.find(s => s.key === props.source)?.label ?? props.source)
 const emit = defineEmits(['sort'])
 
 const { visible, remaining, more, total } = useLazyRows(computed(() => props.rows))
@@ -46,7 +49,8 @@ const toConfirm = u => {
 
 <template>
   <p class="category-caption">
-    Один рейтинг на все дисциплины и уровни. Серая категория — ещё не присвоена
+    Один рейтинг на все дисциплины и уровни<template v-if="source !== 'all'"> — только по турнирам
+    «{{ sourceLabel }}»: свой старт и свои категории, остальные турниры не влияют</template>. Серая категория — ещё не присвоена
     (меньше {{ confirmAt }} матчей). Как всё считается — по кнопке «?» вверху страницы.
   </p>
 
@@ -83,21 +87,21 @@ const toConfirm = u => {
                 <span v-else class="to-next">верх</span>
               </template>
             </td>
-            <td class="num hide-m">{{ r.p.matches }}</td>
-            <td class="num hide-m">{{ r.p.wins }}–{{ r.p.losses }}</td>
+            <td class="num hide-m">{{ r.s.matches }}</td>
+            <td class="num hide-m">{{ r.s.wins }}–{{ r.s.losses }}</td>
             <td class="num">
-              <span class="bar-bg hide-m"><span class="bar" :style="{ width: pct(r.p.winrate) + '%' }"></span></span>
-              {{ pct(r.p.winrate) }}%
+              <span class="bar-bg hide-m"><span class="bar" :style="{ width: pct(r.s.winrate) + '%' }"></span></span>
+              {{ pct(r.s.winrate) }}%
             </td>
             <td class="hide-m">
               <span
-                v-for="(x, j) in r.p.form.slice(-5)" :key="j"
+                v-for="(x, j) in r.s.form.slice(-5)" :key="j"
                 class="chip" :class="x"
               >{{ x === 'W' ? 'В' : 'П' }}</span>
             </td>
           </tr>
           <tr v-if="openName === r.p.name" class="detail">
-            <td colspan="9"><PlayerMatchLog :player="r.p" unified :confirm-at="confirmAt" /></td>
+            <td colspan="9"><PlayerMatchLog :player="r.p" unified :rating="r.u" :source="source" :confirm-at="confirmAt" /></td>
           </tr>
         </template>
 
