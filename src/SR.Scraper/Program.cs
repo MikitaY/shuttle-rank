@@ -77,7 +77,7 @@ var ratings = new RatingEngine(cfg).Compute(league);
 ratings.Updated = DateTime.UtcNow.ToString("yyyy-MM-dd");
 var ratingsPath = Path.Combine(root, "web", "public", "data", "ratings.json");
 Directory.CreateDirectory(Path.GetDirectoryName(ratingsPath)!);
-await WriteJsonAsync(ratingsPath, ratings);
+await WriteJsonAsync(ratingsPath, ratings, Json.Compact);
 Console.WriteLine($"Players: {ratings.Players.Count}. Written: {ratingsPath}");
 
 // Plain tables (HTML/CSV/JSON) for anyone who pulls ratings off the site with a script.
@@ -95,9 +95,9 @@ for (var i = 0; i < Math.Min(10, ratings.Players.Count); i++)
 
 return;
 
-static async Task WriteJsonAsync<T>(string path, T value)
+static async Task WriteJsonAsync<T>(string path, T value, JsonSerializerOptions? options = null)
 {
-    var json = JsonSerializer.Serialize(value, Json.Options);
+    var json = JsonSerializer.Serialize(value, options ?? Json.Options);
     await File.WriteAllTextAsync(path, json, new UTF8Encoding(false));
 }
 

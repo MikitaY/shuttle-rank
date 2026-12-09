@@ -84,14 +84,19 @@ The Brest organizers run a round-robin pair league in an Excel workbook (sheets 
 2. Convert it (standard-library Python only):
 
    ```bash
-   python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx        --id 1 --name "Брестская лига пар, сентябрь–октябрь 2026" --date 2026-10-20
+   python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx \
+       --id 1 --name "Брестская лига пар 2026"
    ```
 
-   This writes `data/brest/tournaments/<id>.json` in the drivevolan export format. The script
-   recomputes every pair's line of the final table from the score matrix and stops on any
-   mismatch; matches are ordered by the schedule. The whole league is one tournament dated on
-   its last day of play, rated as mixed doubles without a level (`XD`: default seed, no level
-   multiplier).
+   The script recomputes every pair's line of the final table from the score matrix and stops
+   on any mismatch. Each week of the schedule becomes a tour — a tournament of its own dated on
+   the week's last day (league 1 → `data/brest/tournaments/101.json`, `102.json`…, drivevolan
+   export format) — so the league interleaves with other events in the rating timeline. A
+   schedule week whose dates go back in time is treated as a typo and merged into the week
+   before it (the script prints a warning). Matches are rated as mixed doubles without a level
+   (`XD`: default seed, no level multiplier); like any tournament, every tour adds the
+   participation points. Output goes to this repository's `data/brest/` wherever the script
+   is run from (`--out` overrides it).
 3. Names the script reports as unknown go into `data/brest/players.csv`
    (`name_brest;player`, the sheet's "Фамилия Имя" → our "Имя Фамилия"). A pair entry with a
    second name in parentheses — "Сокол Сергей (Бурко Александр)" — is a substitute the sheet
@@ -116,7 +121,7 @@ a script or into Excel — the Vue app renders client-side, so its HTML has no d
 - `index.html` — a no-JavaScript page with one `<table data-rating="…">` per rating;
 - `rating-all.csv`, `rating-mbl.csv`, `rating-drivevolan.csv`, `rating-brest.csv` —
   `;`-separated, UTF-8 with BOM (opens in Excel as is): place, surname, first name, rating,
-  category, status, matches;
+  category, status, matches (`rating.json` also has `next_category` and the raw `status`);
 - `rating.json` — all of them in one file.
 
 Every player with a rated match is listed; "предварительная" in the status marks a category

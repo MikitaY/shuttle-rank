@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace SR.Core;
 
 /// <summary>Final model (ratings.json) consumed by the frontend.</summary>
@@ -118,16 +120,23 @@ public sealed class MatchLogEntry
     public string? Level { get; set; }
     public string? Round { get; set; }
     public bool Won { get; set; }
+    // The match log is most of ratings.json, so fields that are usually empty are left out
+    // when they carry nothing (the frontend reads a missing field as false / null).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Walkover { get; set; }
     public List<string> Teammates { get; set; } = new();
     public List<string> Opponents { get; set; } = new();
     public List<int[]> Games { get; set; } = new();
     /// <summary>Change of the cross-category rating from this match; null for walkovers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? UnifiedDelta { get; set; }
     /// <summary>Cross-category rating right after this match; null for walkovers.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? UnifiedAfter { get; set; }
     /// <summary>The same two numbers in the rating of this match's own source; null for
     /// walkovers and for sources without a separate rating.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? SourceDelta { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? SourceAfter { get; set; }
 }

@@ -6,9 +6,12 @@ The Brest organizers keep their round-robin pair league in an Excel workbook: a 
 produces, so SR.Scraper rates it exactly like a drivevolan.by tournament:
 
     python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx \
-        --id 1 --name "Брестская лига пар, сентябрь–октябрь 2026" --date 2026-10-20
+        --id 1 --name "Брестская лига пар 2026"
 
-writes data/brest/tournaments/1.json. Names stay exactly as the sheet spells them
+Every week of the schedule becomes a tour of its own — a separate tournament dated on its
+last day — so the league interleaves with other events in the rating timeline instead of
+landing on its final date. League 1 is written as data/brest/tournaments/101.json, 102.json…
+(stale tour files of that league are removed). Names stay exactly as the sheet spells them
 ("Фамилия Имя"); data/brest/players.csv maps them to ours. Names the map doesn't know yet are
 listed on stdout so they can be reviewed and appended.
 
@@ -16,6 +19,7 @@ Only the standard library is used: an .xlsx is a zip of XML parts.
 """
 
 import argparse
+import datetime as dt
 import json
 import re
 import sys
@@ -26,6 +30,9 @@ from pathlib import Path
 NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
 REL_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"
 PAIR_RE = re.compile(r"^П-(\d+)$")
+
+DATE_RE = re.compile(r"(\d\d)\.(\d\d)\.(\d{4})")
+REPO = Path(__file__).resolve().parents[2]
 
 SCHEDULE = "Расписание"
 SCORES = "Зачет (счет)"
@@ -124,16 +131,26 @@ def read_scores(scores, pairs):
     return games
 
 
-def read_order(schedule):
-    """Order in which pairs met, from the schedule: each week block has a header row with a
-    date in columns D, F, H, J, L, and below it the two pairs of every game in (D,E), (F,G)…
-    Blocks are read top to bottom, days left to right."""
+def read_weeks(schedule):
+    """Weeks of the schedule, in order: [(first day, last day, [pair keys])]. Each week block
+    has a header row with dates in columns D, F, H, J, L, and below it the two pairs of every
+    game in (D,E), (F,G)… Days are read left to right. A block whose dates go back in time is
+    taken for a typo (the sheet has a "15.06.2026" week between October ones) and merged into
+    the week before it."""
     day_cols = [4, 6, 8, 10, 12]
     rows = sorted({r for (r, _) in schedule})
-    order, seen = [], set()
-    block = []
+    weeks, seen = [], set()
+    header, block = None, []
+
+    def date_at(r, c):
+        m = DATE_RE.match(schedule.get((r, c), ""))
+        return dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
 
     def flush():
+        if header is None:
+            return
+        days = [d for d in (date_at(header, c) for c in day_cols) if d]
+        keys = []
         for col in day_cols:
             for r in block:
                 a = PAIR_RE.match(schedule.get((r, col), ""))
@@ -142,16 +159,22 @@ def read_order(schedule):
                     key = tuple(sorted((int(a.group(1)), int(b.group(1)))))
                     if key not in seen:
                         seen.add(key)
-                        order.append(key)
+                        keys.append(key)
+        if weeks and min(days) <= weeks[-1][1]:
+            print(f"warning: schedule week {min(days):%d.%m.%Y} goes back in time; "
+                  f"its {len(keys)} games are merged into the week of {weeks[-1][0]:%d.%m.%Y}")
+            weeks[-1][2].extend(keys)
+        else:
+            weeks.append((min(days), max(days), keys))
 
     for r in rows:
-        if re.match(r"\d\d\.\d\d\.\d{4}", schedule.get((r, 4), "")):
+        if date_at(r, 4):
             flush()
-            block = []
+            header, block = r, []
         else:
             block.append(r)
     flush()
-    return order
+    return weeks
 
 
 def check_totals(pairs, games):
@@ -178,11 +201,12 @@ def check_totals(pairs, games):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("xlsx", type=Path)
-    ap.add_argument("--id", type=int, required=True, help="number of the output file, tournaments/<id>.json")
-    ap.add_argument("--name", required=True, help="tournament name shown on the site")
-    ap.add_argument("--date", required=True, help="YYYY-MM-DD, the last day of play")
+    ap.add_argument("--id", type=int, required=True,
+                    help="league number: tour k is written as tournaments/<id*100+k>.json")
+    ap.add_argument("--name", required=True, help="league name shown on the site; the tour is appended")
     ap.add_argument("--category", default="XD", help="event code: XD = mixed without a level")
-    ap.add_argument("--out", type=Path, default=Path("data/brest"))
+    ap.add_argument("--out", type=Path, default=REPO / "data" / "brest",
+                    help="data/brest of this repository by default, wherever the script is run from")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -191,15 +215,19 @@ def main():
     games = read_scores(sheets[SCORES], pairs)
     check_totals(pairs, games)
 
-    order = read_order(sheets[SCHEDULE])
-    unscheduled = sorted(k for k in games if k not in order)
-    sequence = [k for k in order if k in games] + unscheduled
+    weeks = [(first, last, [k for k in keys if k in games]) for first, last, keys in read_weeks(sheets[SCHEDULE])]
+    weeks = [w for w in weeks if w[2]]
+    scheduled = {k for _, _, keys in weeks for k in keys}
+    unscheduled = sorted(k for k in games if k not in scheduled)
+    if unscheduled:
+        # Played but missing from the schedule: the last tour is the latest they can be.
+        print(f"warning: {len(unscheduled)} games are not in the schedule; added to the last tour")
+        weeks[-1][2].extend(unscheduled)
 
-    matches = []
-    for a, b in sequence:
+    def match(a, b):
         g = games[(a, b)]
         won_a = sum(1 for x, y in g if x > y) > len(g) / 2
-        matches.append({
+        return {
             "category": args.category,
             "round": None,
             "side_a": pairs[a][0],
@@ -207,21 +235,28 @@ def main():
             "winner": "a" if won_a else "b",
             "score": ", ".join(f"{x}-{y}" for x, y in g),
             "status": "",
-        })
+        }
+
+    tours_dir = args.out / "tournaments"
+    tours_dir.mkdir(parents=True, exist_ok=True)
+    for stale in tours_dir.glob(f"{args.id}[0-9][0-9].json"):
+        stale.unlink()
 
     names = sorted({n for p, _ in pairs.values() for n in p})
-    export = {
-        "id": args.id,
-        "url": "",
-        "name": args.name,
-        "date": args.date,
-        "players": [{"id": i + 1, "name": n} for i, n in enumerate(names)],
-        "matches": matches,
-    }
-    out = args.out / "tournaments" / f"{args.id}.json"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(export, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{out}: {len(pairs)} pairs, {len(matches)} matches ({len(unscheduled)} not found in the schedule)")
+    for k, (first, last, keys) in enumerate(weeks, 1):
+        tour_id = args.id * 100 + k
+        export = {
+            "id": tour_id,
+            "url": "",
+            "name": f"{args.name}, тур {k} ({first:%d.%m}–{last:%d.%m})",
+            "date": last.isoformat(),
+            "players": [{"id": i + 1, "name": n} for i, n in enumerate(names)],
+            "matches": [match(a, b) for a, b in keys],
+        }
+        out = tours_dir / f"{tour_id}.json"
+        out.write_text(json.dumps(export, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        print(f"{out}: {export['name']}, {export['date']}, {len(keys)} matches")
+    print(f"{len(pairs)} pairs, {len(games)} matches in {len(weeks)} tours")
 
     known = set()
     map_path = args.out / "players.csv"

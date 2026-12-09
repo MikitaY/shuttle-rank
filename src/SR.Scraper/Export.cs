@@ -23,8 +23,13 @@ public static class Export
         [Sources.Brest] = "Брест",
     };
 
+    /// <summary>Title of a rating; a source added to <see cref="Sources.Rated"/> without one
+    /// shows its key instead of breaking the export.</summary>
+    private static string Title(string key) => Titles.GetValueOrDefault(key, key);
+
     private sealed record Row(int Rank, string Name, string FirstName, string LastName, double Rating,
-                              string Category, string Status, string Note, bool Provisional, int Matches);
+                              string Category, string? NextCategory, string Status, string Note,
+                              bool Provisional, int Matches);
 
     public static void Write(string dir, RatingsOutput ratings)
     {
@@ -43,7 +48,8 @@ public static class Export
             Updated = ratings.Updated,
             Ratings = tables.ToDictionary(t => t.Key, t => t.Rows.Select(r => new
             {
-                r.Rank, r.Name, r.FirstName, r.LastName, r.Rating, r.Category, r.Status, r.Provisional, r.Matches,
+                r.Rank, r.Name, r.FirstName, r.LastName, r.Rating, r.Category, r.NextCategory,
+                r.Status, r.Note, r.Provisional, r.Matches,
             })),
         };
         File.WriteAllText(Path.Combine(dir, "rating.json"), JsonSerializer.Serialize(json, Json.Options),
@@ -64,6 +70,7 @@ public static class Export
                 var (first, last) = SplitName(x.p.Name);
                 var u = x.u!;
                 return new Row(i + 1, x.p.Name, first, last, Math.Round(u.Rating), CategoryName(u.Category),
+                               u.NextCategory != null ? CategoryName(u.NextCategory) : null,
                                u.Status, Note(u, confirmAt), u.Provisional, u.Matches);
             })
             .ToList();
@@ -133,13 +140,13 @@ public static class Export
             sb.Append($""", <a href="rating-{key}.csv">rating-{key}.csv</a>""");
         sb.Append("</p>\n<nav>");
         foreach (var (key, rows) in tables)
-            sb.Append($"""<a href="#{key}">{E(Titles[key])} ({rows.Count})</a>""");
+            sb.Append($"""<a href="#{key}">{E(Title(key))} ({rows.Count})</a>""");
         sb.Append("</nav>\n");
 
         foreach (var (key, rows) in tables)
         {
             sb.Append($"""
-                <h2 id="{key}">{E(Titles[key])}</h2>
+                <h2 id="{key}">{E(Title(key))}</h2>
                 <table data-rating="{key}">
                 <thead><tr><th>Место</th><th>Фамилия</th><th>Имя</th><th>Рейтинг</th><th>Категория</th><th>Статус</th><th>Матчей</th></tr></thead>
                 <tbody>
