@@ -52,7 +52,18 @@ foreach (var t in driveVolan)
     league.Tournaments.Add(t);
 }
 
-// Elo is path-dependent: both sources must be rated in one chronological sequence.
+// Brest pair league: spreadsheets converted by tools/brest/convert_xlsx.py into data/brest.
+var brest = DriveVolanSource.Load(Path.Combine(root, "data", "brest"), "brest-", Sources.Brest);
+Console.WriteLine($"Brest league tournaments: {brest.Count}");
+foreach (var t in brest)
+{
+    scraper.NormalizeNames(t.Matches);
+    Console.WriteLine($"  {t.Date}  {t.Name}");
+    Console.WriteLine($"    matches: {t.Matches.Count}, walkovers: {t.Matches.Count(m => m.Walkover)}");
+    league.Tournaments.Add(t);
+}
+
+// Elo is path-dependent: all sources must be rated in one chronological sequence.
 league.Tournaments = league.Tournaments.OrderBy(t => t.Date ?? "", StringComparer.Ordinal).ToList();
 
 // Intermediate league.json (for debugging; not committed to the repository).
@@ -68,6 +79,11 @@ var ratingsPath = Path.Combine(root, "web", "public", "data", "ratings.json");
 Directory.CreateDirectory(Path.GetDirectoryName(ratingsPath)!);
 await WriteJsonAsync(ratingsPath, ratings);
 Console.WriteLine($"Players: {ratings.Players.Count}. Written: {ratingsPath}");
+
+// Plain tables (HTML/CSV/JSON) for anyone who pulls ratings off the site with a script.
+var exportDir = Path.Combine(root, "web", "public", "export");
+Export.Write(exportDir, ratings);
+Console.WriteLine($"Written: {exportDir}");
 
 Console.WriteLine("\nTop 10 by Elo (overall):");
 for (var i = 0; i < Math.Min(10, ratings.Players.Count); i++)

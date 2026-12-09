@@ -5,7 +5,7 @@ import RatingControls from './components/RatingControls.vue'
 import RatingTable from './components/RatingTable.vue'
 import UnifiedTable from './components/UnifiedTable.vue'
 import PairCalculator from './components/PairCalculator.vue'
-import { comboKey, categoryLadder } from './utils/format.js'
+import { comboKey, categoryLadder, RATING_SOURCES } from './utils/format.js'
 
 // --- Data ---
 const data = ref(null)
@@ -27,6 +27,11 @@ onMounted(async () => {
 // everyone with an assigned category. Remembered between visits.
 const mode = ref(localStorage.getItem('sr.mode') === 'unified' ? 'unified' : 'category')
 watch(mode, m => localStorage.setItem('sr.mode', m))
+
+// Tournaments the cross-category rating is built from: 'all' or one source ('mbl', …).
+const savedSource = localStorage.getItem('sr.source')
+const source = ref(RATING_SOURCES.some(s => s.key === savedSource) ? savedSource : 'all')
+watch(source, s => localStorage.setItem('sr.source', s))
 
 // Pair calculator panel, opened from the header button.
 const showCalc = ref(false)
@@ -102,8 +107,18 @@ const ladder = computed(() => categoryLadder(data.value))
 const confirmAt = computed(() => data.value?.unified_params?.provisional_matches ?? 10)
 const ladderIndex = key => ladder.value.findIndex(b => b.key === key)
 
+const EMPTY_STATS = { matches: 0, wins: 0, losses: 0, winrate: 0, form: [] }
+
+// The player's rating and match tally in the selected source; the overall ones for 'all'.
+// Optional chaining: older ratings.json snapshots have no per-source blocks.
+const unifiedOf = p => source.value === 'all' ? p.unified : p.unified_by_source?.[source.value]
+const statsOf = p => source.value === 'all' ? p : (p.by_source?.[source.value] ?? EMPTY_STATS)
+
 const unifiedRows = computed(() => {
-  let list = rated.value.map(p => ({ p, u: p.unified }))
+  if (!data.value) return []
+  let list = data.value.players
+    .map(p => ({ p, u: unifiedOf(p), s: statsOf(p) }))
+    .filter(r => r.u)
 
   // The threshold counts rated matches — the same ones the rating is built from.
   if (minMatches.value) list = list.filter(r => r.u.matches >= 5)
@@ -118,14 +133,14 @@ const unifiedRows = computed(() => {
     category: r => ladderIndex(r.u.category) * 1e6 + r.u.rating,
     progress: r => r.u.progress,
     name: r => r.p.name,
-    matches: r => r.p.matches,
-    wl: r => r.p.wins - r.p.losses,
-    winrate: r => r.p.winrate,
-    form: r => r.p.form.filter(x => x === 'W').length,
+    matches: r => r.s.matches,
+    wl: r => r.s.wins - r.s.losses,
+    winrate: r => r.s.winrate,
+    form: r => r.s.form.filter(x => x === 'W').length,
   }
   const get = getters[sortKey.value] || getters.rating
   const dir = sortDir.value
-  return list.slice().sort((x, y) => {
+  return list.sort((x, y) => {
     const a = get(x), b = get(y)
     const cmp = a < b ? -1 : a > b ? 1 : 0
     return cmp * dir || x.p.name.localeCompare(y.p.name, 'ru')
@@ -188,6 +203,7 @@ function onModeChange(value) {
 
     <RatingControls
       :mode="mode"
+      :source="source"
       :discipline="discipline"
       :level="level"
       :system="system"
@@ -196,6 +212,7 @@ function onModeChange(value) {
       :detailed="detailed"
       @update:detailed="detailed = $event"
       @update:mode="onModeChange"
+      @update:source="source = $event"
       @update:discipline="onDisciplineChange"
       @update:level="onLevelChange"
       @update:system="onSystemChange"
@@ -221,6 +238,7 @@ function onModeChange(value) {
         :sort-dir="sortDir"
         :confirm-at="confirmAt"
         :detailed="detailed"
+        :source="source"
         @sort="onSort"
       />
     </template>

@@ -101,4 +101,7 @@ public sealed class ExtraTournamentConfig
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Date { get; set; }
+    /// <summary>Per-source rating the tournament belongs to (<see cref="Sources"/>); anything
+    /// else counts only towards the overall rating.</summary>
+    public string Source { get; set; } = Sources.Other;
 }

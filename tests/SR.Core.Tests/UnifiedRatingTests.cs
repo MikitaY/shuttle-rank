@@ -276,4 +276,39 @@ public class UnifiedRatingTests
         Assert.Equal(1320, log[0].UnifiedAfter);
         Assert.Equal(log[1].UnifiedAfter, 1320 + log[1].UnifiedDelta);
     }
+
+    [Fact]
+    public void Each_rated_source_gets_its_own_rating_and_other_counts_only_overall()
+    {
+        var league = new LeagueData
+        {
+            Tournaments =
+            [
+                new Tournament { Id = "m1", Date = "2026-01-01", Source = Sources.Mbl, Matches = [Singles("A", "B", "C")] },
+                new Tournament { Id = "b1", Date = "2026-02-01", Source = Sources.Brest, Matches = [Singles("B", "A", "E")] },
+                new Tournament { Id = "o1", Date = "2026-03-01", Source = Sources.Other, Matches = [Singles("A", "B", "E")] },
+            ],
+        };
+        var r = new RatingEngine(Config()).Compute(league);
+        var a = r.Players.Single(p => p.Name == "A");
+
+        Assert.Equal(Sources.Rated, r.Sources);
+        Assert.Equal(["brest", "mbl"], a.UnifiedBySource.Keys.Order());
+        Assert.False(a.UnifiedBySource.ContainsKey(Sources.Other));
+
+        // Seeds come from the debut inside the source: C in the league, E in Brest.
+        Assert.Equal(1500, a.UnifiedBySource[Sources.Mbl].Seed);
+        Assert.Equal(1100, a.UnifiedBySource[Sources.Brest].Seed);
+        Assert.Equal(1520, a.UnifiedBySource[Sources.Mbl].Rating);
+        Assert.Equal(1080, a.UnifiedBySource[Sources.Brest].Rating);
+        Assert.Equal(1, a.UnifiedBySource[Sources.Brest].Matches);
+        Assert.Equal(3, a.Unified!.Matches);
+
+        Assert.Equal(1, a.BySource[Sources.Other].Wins);
+        var log = a.MatchLog;
+        Assert.Equal([Sources.Mbl, Sources.Brest, Sources.Other], log.Select(m => m.Source));
+        Assert.Equal(-20, log[1].SourceDelta);
+        Assert.Equal(1080, log[1].SourceAfter);
+        Assert.Null(log[2].SourceDelta);
+    }
 }

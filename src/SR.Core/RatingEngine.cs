@@ -31,6 +31,11 @@ public sealed class RatingEngine
         }
 
         var unified = new UnifiedRater(_cfg.Unified, league);
+        // One more cross-category rating per source, over that source's matches only — seeds
+        // included, so a player's start there comes from their debut in that source.
+        var bySource = Sources.Rated.ToDictionary(
+            s => s,
+            s => new UnifiedRater(_cfg.Unified, new LeagueData { Tournaments = league.Tournaments.Where(t => t.Source == s).ToList() }));
 
         foreach (var (t, m) in IterPlayed(league))
         {
@@ -48,6 +53,8 @@ public sealed class RatingEngine
             // Cross-category rating: deltas are computed from pre-match ratings, recorded in
             // the match log, and only then applied (see UnifiedRater).
             var uniDeltas = unified.Rate(m, a, b);
+            var srcRater = bySource.GetValueOrDefault(t.Source);
+            var srcDeltas = srcRater?.Rate(m, a, b);
 
             foreach (var side in new[] { a, b })
             {
@@ -74,6 +81,7 @@ public sealed class RatingEngine
                     p.History.Add(won ? "W" : "L");
 
                     Bump(p.ByDiscipline, discipline, won);
+                    Bump(p.BySource, t.Source, won);
                     if (level != null) Bump(p.ByLevel, level, won);
                     if (combo != null) Bump(p.ByCombo, combo, won);
 
@@ -81,9 +89,11 @@ public sealed class RatingEngine
                         ? m.Games.Select(g => new[] { g[0], g[1] }).ToList()
                         : m.Games.Select(g => new[] { g[1], g[0] }).ToList();
                     var uniDelta = uniDeltas?[name];
+                    var srcDelta = srcDeltas?[name];
                     p.MatchLog.Add(new MatchLogEntry
                     {
                         Date = t.Date,
+                        Source = t.Source,
                         Event = m.Event,
                         Discipline = discipline,
                         Level = level,
@@ -95,6 +105,8 @@ public sealed class RatingEngine
                         Games = games,
                         UnifiedDelta = uniDelta != null ? Math.Round(uniDelta.Value, 1) : null,
                         UnifiedAfter = uniDelta != null ? Math.Round(unified.Rating(name) + uniDelta.Value, 1) : null,
+                        SourceDelta = srcDelta != null ? Math.Round(srcDelta.Value, 1) : null,
+                        SourceAfter = srcDelta != null ? Math.Round(srcRater!.Rating(name) + srcDelta.Value, 1) : null,
                     });
                 }
             }
@@ -119,16 +131,18 @@ public sealed class RatingEngine
             }
 
             if (uniDeltas != null) unified.Commit(t, uniDeltas);
+            if (srcDeltas != null) srcRater!.Commit(t, srcDeltas);
         }
 
         unified.Finish();
+        foreach (var r in bySource.Values) r.Finish();
 
         foreach (var p in players.Values)
             p.Points += _cfg.Points.Participation * p.Tournaments.Count;
 
         InferLevels(players);
 
-        return BuildOutput(league, players, unified);
+        return BuildOutput(league, players, unified, bySource);
     }
 
     private void InferLevels(Dictionary<string, Acc> players)
@@ -152,16 +166,19 @@ public sealed class RatingEngine
         }
     }
 
-    private static RatingsOutput BuildOutput(LeagueData league, Dictionary<string, Acc> players, UnifiedRater unified)
+    private static RatingsOutput BuildOutput(LeagueData league, Dictionary<string, Acc> players, UnifiedRater unified,
+                                             Dictionary<string, UnifiedRater> bySource)
     {
         var output = new RatingsOutput
         {
             UnifiedParams = unified.Params(),
+            Sources = Sources.Rated.ToList(),
             Tournaments = league.Tournaments.Select(t => new TournamentSummary
             {
                 Id = t.Id,
                 Name = t.Name,
                 Date = t.Date,
+                Source = t.Source,
                 Matches = t.Matches.Count,
             }).ToList(),
         };
@@ -193,6 +210,11 @@ public sealed class RatingEngine
                 ByCombo = p.ByCombo.ToDictionary(kv => kv.Key, kv => ToStat(kv.Value)),
                 Form = Last(p.History, 8),
                 Unified = unified.Result(name),
+                UnifiedBySource = bySource
+                    .Select(kv => (kv.Key, Result: kv.Value.Result(name)))
+                    .Where(x => x.Result != null)
+                    .ToDictionary(x => x.Key, x => x.Result!),
+                BySource = p.BySource.ToDictionary(kv => kv.Key, kv => ToStat(kv.Value)),
                 MatchLog = p.MatchLog,
             });
         }
@@ -258,6 +280,7 @@ public sealed class RatingEngine
         public Dictionary<string, DiscAcc> ByDiscipline { get; } = new();
         public Dictionary<string, DiscAcc> ByLevel { get; } = new();
         public Dictionary<string, DiscAcc> ByCombo { get; } = new();
+        public Dictionary<string, DiscAcc> BySource { get; } = new();
         public List<MatchLogEntry> MatchLog { get; } = new();
         public string? Level { get; set; }
         public string? Trend { get; set; }

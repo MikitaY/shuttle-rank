@@ -9,18 +9,20 @@ points and inferred skill levels, and publishes them to a Vue web app.
 ## How it works
 
 ```
-tournamentsoftware ──scrape──┐
-                             ├──▶ data/league.json ──rate──▶ web/public/data/ratings.json ──▶ Vue app
-drivevolan.by ──export.js──┘  (data/drivevolan/, committed)
+tournamentsoftware ──scrape──────┐
+drivevolan.by ──export.js────────┼──▶ data/league.json ──rate──▶ web/public/data/ratings.json ──▶ Vue app
+Brest .xlsx ──convert_xlsx.py──┘                          └──▶ web/public/export/ (plain HTML/CSV/JSON)
 ```
 
 1. Discover the organizer's tournaments (plus one-off events named in `config.json`).
 2. Parse every match — across **all days** of multi-day tournaments — resolve
    playoff placeholders from group standings, and normalize player names via the
    alias map.
-3. Add the drivevolan.by tournaments committed in `data/drivevolan/` (see below) and order
-   everything by date — Elo is path-dependent, so both sources are rated as one timeline.
-4. Compute ratings and write `ratings.json`, which the frontend renders.
+3. Add the drivevolan.by tournaments and the Brest pair league committed in `data/drivevolan/`
+   and `data/brest/` (see below) and order everything by date — Elo is path-dependent, so all
+   sources are rated as one timeline.
+4. Compute ratings and write `ratings.json`, which the frontend renders, plus the plain
+   export tables in `web/public/export/`.
 
 ## Layout
 
@@ -32,7 +34,9 @@ drivevolan.by ──export.js──┘  (data/drivevolan/, committed)
 | `web/` | Vue 3 + Vite frontend that reads `ratings.json`. |
 | `config.json` | Organizer, tournaments, aliases, Elo/points/level parameters. |
 | `data/drivevolan/` | drivevolan.by exports (`tournaments/<id>.json`) and the name map `players.csv` (drivevolan name → ours). |
+| `data/brest/` | Brest pair league: source spreadsheets (`.xlsx`, as received from the organizers, password removed), their conversions (`tournaments/<id>.json`) and the name map `players.csv`. |
 | `tools/drivevolan/` | Browser export script and the player-matching helper for drivevolan.by. |
+| `tools/brest/` | Converter from a Brest league spreadsheet to the drivevolan export format. |
 
 ## Running
 
@@ -70,6 +74,53 @@ tournaments are skipped.
 The site's rounds are mapped onto tournamentsoftware terms (`Полуфинал` → `Semi final`,
 `Группа A` → `Group A`…), so stage points are the same for both sources. A straight-zero
 result (21-0, 21-0) is how the site records a no-show; it's treated as a walkover.
+
+### Brest pair league
+
+The Brest organizers run a round-robin pair league in an Excel workbook (sheets `Расписание`,
+`Зачет (счет)`, `итоговая таблица`). It is converted once and committed, like drivevolan.by:
+
+1. Put the workbook into `data/brest/` with its password removed.
+2. Convert it (standard-library Python only):
+
+   ```bash
+   python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx        --id 1 --name "Брестская лига пар, сентябрь–октябрь 2026" --date 2026-10-20
+   ```
+
+   This writes `data/brest/tournaments/<id>.json` in the drivevolan export format. The script
+   recomputes every pair's line of the final table from the score matrix and stops on any
+   mismatch; matches are ordered by the schedule. The whole league is one tournament dated on
+   its last day of play, rated as mixed doubles without a level (`XD`: default seed, no level
+   multiplier).
+3. Names the script reports as unknown go into `data/brest/players.csv`
+   (`name_brest;player`, the sheet's "Фамилия Имя" → our "Имя Фамилия"). A pair entry with a
+   second name in parentheses — "Сокол Сергей (Бурко Александр)" — is a substitute the sheet
+   doesn't attribute to individual games; it is mapped to the main player.
+4. `dotnet run --project src/SR.Scraper`.
+
+### Sources and per-source ratings
+
+Every tournament carries a `source`: `mbl` (the organizer's tournaments), `drivevolan`,
+`brest`, or `other`. Extra tournaments in `config.json` set it explicitly (the Brest
+championship and the Konakh memorial league are `brest`; the republican competition is
+`other`). Besides the overall cross-category rating, the engine builds one more per source in
+`Sources.Rated` (`mbl`, `drivevolan`, `brest`) from that source's matches only — seeds
+included. `other` tournaments count towards the overall rating only. The frontend shows them as
+tabs under "Сквозной".
+
+### Plain export
+
+`web/public/export/` is regenerated on every run for people who pull ratings off the site with
+a script or into Excel — the Vue app renders client-side, so its HTML has no data in it:
+
+- `index.html` — a no-JavaScript page with one `<table data-rating="…">` per rating;
+- `rating-all.csv`, `rating-mbl.csv`, `rating-drivevolan.csv`, `rating-brest.csv` —
+  `;`-separated, UTF-8 with BOM (opens in Excel as is): place, surname, first name, rating,
+  category, status, matches;
+- `rating.json` — all of them in one file.
+
+Every player with a rated match is listed; "предварительная" in the status marks a category
+not confirmed yet (fewer than `unified.provisional_matches` rated matches).
 
 Frontend (Node 22):
 

@@ -6,6 +6,8 @@ public sealed class RatingsOutput
     public List<TournamentSummary> Tournaments { get; set; } = [];
     public List<PlayerOut> Players { get; set; } = [];
     public UnifiedParams? UnifiedParams { get; set; }
+    /// <summary>Sources with a cross-category rating of their own (<see cref="SR.Core.Sources.Rated"/>).</summary>
+    public List<string> Sources { get; set; } = [];
     public string? Updated { get; set; }
 }
 
@@ -31,6 +33,7 @@ public sealed class TournamentSummary
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
     public string? Date { get; set; }
+    public string Source { get; set; } = "";
     public int Matches { get; set; }
 }
 
@@ -58,6 +61,11 @@ public sealed class PlayerOut
     public Dictionary<string, DisciplineStat> ByCombo { get; set; } = new();
     public List<string> Form { get; set; } = new();
     public UnifiedOut? Unified { get; set; }
+    /// <summary>Cross-category rating built from one source's matches only, keyed by source;
+    /// a source the player has no rated match in is absent.</summary>
+    public Dictionary<string, UnifiedOut> UnifiedBySource { get; set; } = new();
+    /// <summary>Match tally per source, walkovers included (like <see cref="Matches"/>).</summary>
+    public Dictionary<string, DisciplineStat> BySource { get; set; } = new();
     public List<MatchLogEntry> MatchLog { get; set; } = new();
 }
 
@@ -104,6 +112,7 @@ public sealed class DisciplineStat
 public sealed class MatchLogEntry
 {
     public string? Date { get; set; }
+    public string Source { get; set; } = "";
     public string Event { get; set; } = "";
     public string Discipline { get; set; } = "";
     public string? Level { get; set; }
@@ -117,4 +126,8 @@ public sealed class MatchLogEntry
     public double? UnifiedDelta { get; set; }
     /// <summary>Cross-category rating right after this match; null for walkovers.</summary>
     public double? UnifiedAfter { get; set; }
+    /// <summary>The same two numbers in the rating of this match's own source; null for
+    /// walkovers and for sources without a separate rating.</summary>
+    public double? SourceDelta { get; set; }
+    public double? SourceAfter { get; set; }
 }

@@ -1,9 +1,10 @@
 <script setup>
 import { ref, nextTick } from 'vue'
-import { CATEGORIES, RATING_MODES } from '../utils/format.js'
+import { CATEGORIES, RATING_MODES, RATING_SOURCES } from '../utils/format.js'
 
 defineProps({
   mode: String,
+  source: String,
   discipline: String,
   level: String,
   system: String,
@@ -12,11 +13,12 @@ defineProps({
   detailed: Boolean,
 })
 const emit = defineEmits([
-  'update:mode', 'update:discipline', 'update:level', 'update:system',
+  'update:mode', 'update:source', 'update:discipline', 'update:level', 'update:system',
   'update:query', 'update:minMatches', 'update:detailed',
 ])
 
 const modes = RATING_MODES
+const sources = RATING_SOURCES
 
 const disciplines = CATEGORIES.filter(c => c.group === 'discipline')
 const levels = CATEGORIES.filter(c => c.group === 'level')
@@ -42,6 +44,15 @@ function toggleSearch() {
         :class="{ active: mode === m.key }"
         @click="emit('update:mode', m.key)"
       >{{ m.label }}</button>
+    </div>
+
+    <!-- The cross-category rating over all tournaments, or over one source's only. -->
+    <div v-if="mode === 'unified'" class="tabs tabs-wide">
+      <button
+        v-for="s in sources" :key="s.key"
+        :class="{ active: source === s.key }"
+        @click="emit('update:source', s.key)"
+      >{{ s.label }}</button>
     </div>
 
     <!-- Discipline, level and Elo/points only mean something in the per-category tables:
