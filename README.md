@@ -80,16 +80,26 @@ result (21-0, 21-0) is how the site records a no-show; it's treated as a walkove
 The Brest organizers run a round-robin pair league in an Excel workbook (sheets `Расписание`,
 `Зачет (счет)`, `итоговая таблица`). It is converted once and committed, like drivevolan.by:
 
-1. Put the workbook into `data/brest/` with its password removed.
+1. Put the workbook into `data/brest/` with its password removed, named
+   `Brest_turnament_<MM>.<YY>.xlsx` after the month the league is named for.
 2. Convert it (standard-library Python only):
 
    ```bash
    python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx \
-       --id 1 --name "Брестская лига пар 2026"
+       --id 1 --name "Брестская лига пар, сентябрь 2026"
    ```
 
-   The script recomputes every pair's line of the final table from the score matrix and stops
-   on any mismatch. Each week of the schedule becomes a tour — a tournament of its own dated on
+   Committed leagues: 1 — `09.26` (сентябрь 2026), 2 — `11.25` (ноябрь 2025), 3 — `02.26`
+   (февраль 2026), 4 — `05.26` (май 2026); a new one takes the next free id.
+
+   The workbooks differ between seasons: the score matrix keeps either three columns per
+   opponent (sets, then each side's points) or two (sets as "2-1", then each game as "21-10" —
+   or as a time of day where Excel took "21:10" for one), and the final table keeps more or
+   fewer totals. The script reads both layouts, recomputes every total the final table keeps
+   from the score matrix and stops on any mismatch. Organizer typos it can tell apart are
+   reported as warnings and resolved: a game whose score differs between the two halves of the
+   matrix (the version the final table agrees with is kept, else the lower-numbered pair's
+   row), a table line whose wins and losses don't add up to its games (the matrix wins). Each week of the schedule becomes a tour — a tournament of its own dated on
    the week's last day (league 1 → `data/brest/tournaments/101.json`, `102.json`…, drivevolan
    export format) — so the league interleaves with other events in the rating timeline. A
    schedule week whose dates go back in time is treated as a typo and merged into the week
@@ -98,9 +108,10 @@ The Brest organizers run a round-robin pair league in an Excel workbook (sheets 
    participation points. Output goes to this repository's `data/brest/` wherever the script
    is run from (`--out` overrides it).
 3. Names the script reports as unknown go into `data/brest/players.csv`
-   (`name_brest;player`, the sheet's "Фамилия Имя" → our "Имя Фамилия"). A pair entry with a
-   second name in parentheses — "Сокол Сергей (Бурко Александр)" — is a substitute the sheet
-   doesn't attribute to individual games; it is mapped to the main player.
+   (`name_brest;player`, the sheet's "Фамилия Имя" → our "Имя Фамилия"). A second name in
+   parentheses — "Сокол Сергей (Бурко Александр)" — is a substitute the sheet doesn't
+   attribute to individual games; the script drops it and the games count for the main
+   player.
 4. `dotnet run --project src/SR.Scraper`.
 
 ### Sources and per-source ratings
