@@ -1,4 +1,4 @@
-# shuttle-rank
+# shuttle-rank [web](https://mikitay.github.io/shuttle-rank/)
 
 Rating system for the Minsk Badminton League. Scrapes tournament results from
 [tournamentsoftware.com](https://www.tournamentsoftware.com), computes Elo,
