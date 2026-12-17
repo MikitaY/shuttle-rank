@@ -6,12 +6,13 @@ The Brest organizers keep their round-robin pair league in an Excel workbook: a 
 produces, so SR.Scraper rates it exactly like a drivevolan.by tournament:
 
     python tools/brest/convert_xlsx.py data/brest/Brest_turnament_09.26.xlsx \
-        --id 1 --name "Брестская лига пар 2026"
+        --id 1 --name "Брестская лига пар, сентябрь 2026"
 
 Every week of the schedule becomes a tour of its own — a separate tournament dated on its
 last day — so the league interleaves with other events in the rating timeline instead of
 landing on its final date. League 1 is written as data/brest/tournaments/101.json, 102.json…
-(stale tour files of that league are removed). Names stay exactly as the sheet spells them
+(stale tour files of that league are removed). Names stay as the sheet spells them, minus
+substitutes in parentheses
 ("Фамилия Имя"); data/brest/players.csv maps them to ours. Names the map doesn't know yet are
 listed on stdout so they can be reviewed and appended.
 
@@ -87,69 +88,148 @@ def as_int(v):
         return None
 
 
+SUBSTITUTE_RE = re.compile(r"\s*\([^)]*\)")
+
+
+def clean_name(name):
+    """"Сокол Сергей (Бурко Александр)" -> "Сокол Сергей": a substitute in parentheses isn't
+    attributed to individual games, so the games count for the main player."""
+    return " ".join(SUBSTITUTE_RE.sub("", name).split())
+
+
+# Final-table headers -> totals keys. A header covering two columns (won/lost) maps to a
+# pair of keys.
+TOTALS_HEADERS = [
+    ("Игры", ("games",)),
+    ("Победы", ("wins",)),
+    ("Поражения", ("losses",)),
+    ("Партии (выиграл/проиграл)", ("sets_w", "sets_l")),
+    ("Выйгр. Партии", ("sets_w",)),
+    ("Проигр. Партии", ("sets_l",)),
+    ("Воланы (выиграл/проиграл)", ("pts_w", "pts_l")),
+    ("Выйгр. Очки", ("pts_w",)),
+    ("Проигр. Очки", ("pts_l",)),
+]
+
+
 def read_pairs(standings):
-    """Pair number -> (player names, standings row) from the final table: П-1 in column C,
-    "Фамилия Имя/Фамилия Имя" in D, then games, wins, losses, sets won/lost, points won/lost."""
+    """Pair number -> (player names, totals) from the final table: П-1 in column C,
+    "Фамилия Имя/Фамилия Имя" in D, then the totals under a header row ("Игры", "Победы"…).
+    The workbooks differ in which totals they keep; totals is {key: value} of those found."""
+    header = next(r for (r, c), v in standings.items() if v == "Игры")
+    columns = {}
+    for (r, c), v in standings.items():
+        if r != header:
+            continue
+        for title, keys in TOTALS_HEADERS:
+            if v.startswith(title):
+                columns.update({c + k: key for k, key in enumerate(keys)})
     pairs = {}
     for (r, c), v in standings.items():
         m = PAIR_RE.match(v)
-        if c != 3 or not m:
+        if c != 3 or not m or r <= header:
             continue
         names = standings.get((r, 4), "")
         if "/" not in names:
             continue  # empty slot (П-19…П-21)
-        row = [as_int(standings.get((r, col))) for col in range(5, 14)]
-        pairs[int(m.group(1))] = ([n.strip() for n in names.split("/")], row)
+        totals = {key: as_int(standings.get((r, col))) for col, key in columns.items()}
+        pairs[int(m.group(1))] = ([clean_name(n) for n in names.split("/")], totals)
     return pairs
 
 
+def parse_game(v):
+    """One game's score from a two-column-layout cell: "21-10" or "21:10" as text, or — when
+    Excel took "21:10" for a time of day — a fraction of a day (21 h 10 min)."""
+    if v is None:
+        return None
+    m = re.fullmatch(r"(\d+)\s*[-:]\s*(\d+)", v)
+    if m:
+        return [int(m.group(1)), int(m.group(2))]
+    try:
+        f = float(v)
+    except ValueError:
+        sys.exit(f"unreadable game score: {v!r}")
+    if not 0 <= f < 2:
+        sys.exit(f"unreadable game score: {v!r}")
+    minutes = round(f * 24 * 60)
+    return [minutes // 60, minutes % 60]
+
+
 def read_scores(scores, pairs):
-    """The score matrix: pair i occupies rows 4+3(i-1)…+2, opponent j columns 3+3(j-1)…+2.
-    In that 3×3 block the first column holds sets won by i (row 1) and by j (row 2); the other
-    two columns hold i's and j's points of games 1–3. Returns {(i, j): [[i, j], …]} for i < j."""
-    games = {}
+    """The score matrix: pair i occupies rows 4+3(i-1)…+2 (one row per game), opponent j a block
+    of columns starting at 3+w(j-1). Two layouts exist, told apart by the header row's width
+    w of a block:
+      w = 3: sets won by i (row 1) and by j (row 2), then i's and j's points of each game;
+      w = 2: sets as text ("2-1"), then each game's score ("21-10").
+    Returns {(i, j): [[i, j], …]} for i < j, the games where the two halves disagree, and
+    {i: games as read from row i alone}."""
+    head = {int(m.group(1)): c for (r, c), v in scores.items()
+            if r == 3 and (m := PAIR_RE.match(v))}
+    w = head[2] - head[1]
+    if head[1] != 3 or w not in (2, 3):
+        sys.exit(f"unknown score matrix layout: П-1 at column {head[1]}, block width {w}")
+
+    def block(i, j):
+        r0, c0 = 4 + 3 * (i - 1), 3 + w * (j - 1)
+        g = []
+        for k in range(3):
+            if w == 3:
+                a, b = as_int(scores.get((r0 + k, c0 + 1))), as_int(scores.get((r0 + k, c0 + 2)))
+                game = [a, b] if a is not None and b is not None else None
+            else:
+                game = parse_game(scores.get((r0 + k, c0 + 1)))
+            if game and any(game):
+                g.append(game)
+        return g
+
+    games, conflicts = {}, []
+    own_rows = {i: {} for i in pairs}
     for i in pairs:
         for j in pairs:
-            if i == j:
+            if i != j and (g := block(i, j)):
+                own_rows[i][(i, j)] = g
+    for i in pairs:
+        for j in pairs:
+            if i >= j:
                 continue
-            r0, c0 = 4 + 3 * (i - 1), 3 + 3 * (j - 1)
-            g = []
-            for k in range(3):
-                a, b = as_int(scores.get((r0 + k, c0 + 1))), as_int(scores.get((r0 + k, c0 + 2)))
-                if a is not None and b is not None and (a or b):
-                    g.append([a, b])
-            if not g:
-                continue
-            if i < j:
-                games[(i, j)] = g
-            else:
-                mirror = [[b, a] for a, b in g]
-                other = games.get((j, i))
-                if other is not None and other != mirror:
-                    sys.exit(f"П-{j} vs П-{i}: matrix halves disagree: {other} vs {mirror}")
-                games.setdefault((j, i), mirror)
-    return games
+            g, mirror = block(i, j), [[b, a] for a, b in block(j, i)]
+            if g and mirror and g != mirror:
+                conflicts.append((i, j, g, mirror))
+            if g or mirror:
+                games[(i, j)] = g or mirror
+    return games, conflicts, own_rows
 
 
 def read_weeks(schedule):
     """Weeks of the schedule, in order: [(first day, last day, [pair keys])]. Each week block
-    has a header row with dates in columns D, F, H, J, L, and below it the two pairs of every
-    game in (D,E), (F,G)… Days are read left to right. A block whose dates go back in time is
-    taken for a typo (the sheet has a "15.06.2026" week between October ones) and merged into
-    the week before it."""
-    day_cols = [4, 6, 8, 10, 12]
+    has a header row whose leftmost cells are the days' dates, two columns apart; below it the
+    two pairs of every game sit under its day's date column and the one after it. Days are read
+    left to right. A block whose dates go back in time is taken for a typo (the September 2026
+    sheet has a "15.06.2026" week between October ones) and merged into the week before it."""
     rows = sorted({r for (r, _) in schedule})
     weeks, seen = [], set()
-    header, block = None, []
+    header, day_cols, block = None, [], []
 
     def date_at(r, c):
         m = DATE_RE.match(schedule.get((r, c), ""))
         return dt.date(int(m.group(3)), int(m.group(2)), int(m.group(1))) if m else None
 
+    def leading_dates(r):
+        """Columns of the dates the row starts with if a game sits under one of them, else []
+        (the side tables are titled with dates too, but have headers, not games, below)."""
+        dates = []
+        for c in sorted(c for (rr, c) in schedule if rr == r):
+            if not date_at(r, c):
+                break
+            dates.append(c)
+        if any(PAIR_RE.match(schedule.get((r + 1, c), "")) for c in dates):
+            return dates
+        return []
+
     def flush():
         if header is None:
             return
-        days = [d for d in (date_at(header, c) for c in day_cols) if d]
+        days = [date_at(header, c) for c in day_cols]
         keys = []
         for col in day_cols:
             for r in block:
@@ -168,34 +248,72 @@ def read_weeks(schedule):
             weeks.append((min(days), max(days), keys))
 
     for r in rows:
-        if date_at(r, 4):
+        cols = leading_dates(r)
+        if cols:
             flush()
-            header, block = r, []
+            header, day_cols, block = r, cols, []
         else:
             block.append(r)
     flush()
     return weeks
 
 
-def check_totals(pairs, games):
+def tally(i, games):
+    """Pair i's totals recomputed from the matrix."""
+    t = dict.fromkeys(("games", "wins", "losses", "sets_w", "sets_l", "pts_w", "pts_l"), 0)
+    for (a, b), g in games.items():
+        if i not in (a, b):
+            continue
+        mine = g if i == a else [[y, x] for x, y in g]
+        won = sum(1 for x, y in mine if x > y)
+        t["games"] += 1
+        t["wins" if won > len(mine) - won else "losses"] += 1
+        t["sets_w"] += won
+        t["sets_l"] += len(mine) - won
+        t["pts_w"] += sum(x for x, _ in mine)
+        t["pts_l"] += sum(y for _, y in mine)
+    return t
+
+
+def mismatches(i, totals, games):
+    got = tally(i, games)
+    return {k: (got[k], v) for k, v in totals.items() if v is not None and got[k] != v}
+
+
+def check_totals(pairs, games, own_rows):
     """Recomputes every pair's line of the final table from the matrix — a guard against
-    reading the matrix with the wrong offsets."""
-    for i, (_, row) in pairs.items():
-        played = wins = sets_w = sets_l = pts_w = pts_l = 0
-        for (a, b), g in games.items():
-            if i not in (a, b):
-                continue
-            mine = g if i == a else [[y, x] for x, y in g]
-            played += 1
-            w = sum(1 for x, y in mine if x > y)
-            l = len(mine) - w
-            wins += w > l
-            sets_w, sets_l = sets_w + w, sets_l + l
-            pts_w += sum(x for x, _ in mine)
-            pts_l += sum(y for _, y in mine)
-        got = [played, wins, played - wins, sets_w, sets_l, sets_w - sets_l, pts_w, pts_l, pts_w - pts_l]
-        if got != row:
-            sys.exit(f"П-{i}: matrix gives {got}, final table says {row}")
+    reading the matrix with the wrong offsets. Only the totals the workbook keeps are checked.
+    Where the matrix halves disagree the table may have been summed from the pair's own row
+    (own_rows: {i: games as read from row i}), so that reading passes too. A line that
+    contradicts itself (wins + losses != games) is a typo in the table: its wins and losses
+    aren't checked."""
+    for i, (_, totals) in pairs.items():
+        totals = dict(totals)
+        if None not in (totals.get("games"), totals.get("wins"), totals.get("losses")) \
+                and totals["wins"] + totals["losses"] != totals["games"]:
+            got = tally(i, games)
+            print(f"warning: П-{i}: the final table says {totals['games']} games, "
+                  f"{totals['wins']} wins, {totals['losses']} losses; the matrix gives "
+                  f"{got['wins']} wins, {got['losses']} losses")
+            del totals["wins"], totals["losses"]
+        bad = mismatches(i, totals, games)
+        if bad and mismatches(i, totals, own_rows[i]):
+            sys.exit(f"П-{i}: matrix vs final table (got, table): {bad}")
+
+
+def resolve_conflicts(pairs, games, conflicts):
+    """A game whose score differs between the two halves of the matrix is a typo in one of
+    them. Keep the version both pairs' lines of the final table agree with; if neither or both
+    fit (the table keeps no points, or was summed from each pair's own row), keep the
+    lower-numbered pair's row and say so."""
+    for i, j, g, mirror in conflicts:
+        fits = [cand for cand in (g, mirror)
+                if not mismatches(i, pairs[i][1], {**games, (i, j): cand})
+                and not mismatches(j, pairs[j][1], {**games, (i, j): cand})]
+        games[(i, j)] = fits[0] if len(fits) == 1 else g
+        if sorted(g) != sorted(mirror):  # not just the games listed in another order
+            print(f"warning: П-{i} vs П-{j}: the matrix halves disagree, {g} vs {mirror}; "
+                  f"kept {games[(i, j)]}")
 
 
 def main():
@@ -212,8 +330,9 @@ def main():
 
     sheets = read_workbook(args.xlsx)
     pairs = read_pairs(sheets[STANDINGS])
-    games = read_scores(sheets[SCORES], pairs)
-    check_totals(pairs, games)
+    games, conflicts, own_rows = read_scores(sheets[SCORES], pairs)
+    resolve_conflicts(pairs, games, conflicts)
+    check_totals(pairs, games, own_rows)
 
     weeks = [(first, last, [k for k in keys if k in games]) for first, last, keys in read_weeks(sheets[SCHEDULE])]
     weeks = [w for w in weeks if w[2]]
